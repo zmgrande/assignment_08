@@ -1,12 +1,38 @@
-Write your reflection here.
+Most of what I learned had to do with making the graphs and isolating data to fit with the structure
+of said graphs. That being said, here are other things I found useful:
+1. Spatial joins and coordinate reference systems (CRS).
+I learned that gpd.sjoin() is a merge where rows are matched by geometry instead of a shared key: with predicate="within", each point gets the zip of the polygon that contains it, and how="left" keeps points that land in no polygon (their zip is NaN). A CRS is the label that says what coordinate numbers mean. EPSG:4326 (LATLON_CRS) is longitude/latitude in degrees, while a projected CRS like UTM zone 18N (METERS_CRS) is in meters. I now know the difference between set_crs()/crs= (labeling what the numbers already are) and to_crs() (actually recomputing every coordinate). I also learned why zip_centers projects to meters before taking the centroid: centroid is flat-plane geometry, and a degree of longitude is only about 81 km at Syracuse's latitude versus about 111 km for a degree of latitude, so computing it in degrees stretches the shapes. Finally, points_from_xy takes x = longitude and y = latitude, but folium.Map(location=...) takes [lat, lon], the opposite order.
 
-See reflection.md for what makes a good reflection — be specific, use the
-terminology from this assignment (heatmap, violin plot, interactive chart, hover,
-Folium marker, popup, choropleth, GeoJSON, polygon, spatial join,
-point-in-polygon, coordinate reference system, projection, centroid, haversine
-distance, feature engineering, rule-based classification, validation set,
-agreement, anchor, site score), and make it actionable.
+2. A spatial join can create duplicate rows.
+A point exactly on a shared ZIP boundary matches two polygons, so sjoin returns that row twice with the same index label. That makes .reindex() fail with "cannot reindex on an axis with duplicate labels". The fix is to keep one match per index label (joined[~joined.index.duplicated(keep="first")]) before reindexing. I learned that the join is the only step in the pipeline that can produce more rows than it started with.
 
-Two questions to answer along the way:
-- Why does the "where members live" map point to the wrong place?
-- What can't this data tell you? (Think about the members who live in Clay.)
+3. Index alignment.
+I relied on pandas aligning by index label several times: dropna() keeps the original labels, so .reindex(frame.index) can put NaN back for the dropped rows, and assigning a Series to a new column matches values by label, not position. I also learned the difference between label-based lookup (counts[reason] or .loc) and positional lookup (.iloc[i]). My counts[i] failed because counts was indexed by reason names, and current pandas no longer falls back to positions.
+
+4. groupby, named aggregation, and value_counts.
+groupby() returns a GroupBy object, not a table, so methods like rename_axis only work after an aggregation such as .size() or .agg(). Named aggregation is written as new_column=("source_column", "function"), so members="sum" on its own is invalid. For counting how often each value appears, value_counts() already drops missing values and sorts most-first, and .rename_axis("zip").reset_index(name="members") turns its Series into a two-column DataFrame. I also learned "count" counts non-missing values, while "size" counts every row.
+
+5. Not modifying the caller's data.
+Assigning a new column with df["col"] = ... inside a function changes the DataFrame the caller passed in. If the frame is a filtered slice, it triggers a SettingWithCopyWarning. Using .assign() (or .copy() first) returns a new DataFrame, which is what the docstrings and the assert_unmodified tests required.
+
+6. Plotting objects.
+plt.subplots() returns a Figure (the whole image) and an Axes (the plotting area). sns.heatmap and sns.violinplot draw onto ax=ax, and titles and labels are set afterwards with ax.set_title(), ax.set_xlabel() and ax.set_ylabel(). They are not keyword arguments to the seaborn function. Matplotlib figures go to st.pyplot() and must be closed. Plotly figures go to st.plotly_chart(). Folium maps go through streamlit-folium. Each library's figure goes with its own display function.
+
+A lot of my struggles were with the properties of dataframes and the application of them to the
+plot making libraries. Here are some more notable problems:
+- Mixing up variables and string literals: I wrote rows["lat"] when lat was a parameter holding the column name, so the function only worked if the column happened to be named "lat". Quoting a name makes it fixed text; leaving it unquoted uses the variable's value.
+- Series vs DataFrame: zips["zip"] (single brackets) is a Series, so assigning ret["lat"] added an element instead of a column. zips[["zip"]] or building pd.DataFrame({...}) gives a DataFrame.
+- Properties vs methods: .dt.dayofweek and .dt.hour are properties, so calling them with () raised "'Series' object is not callable". I also tried to index a Python list with a whole Series (DAY_NAMES[...]) instead of translating each value with .map().
+- Small mismatches that broke things silently: "All Shops" vs "All shops" meant shop was never None. home_zips vs home_zip broke the column the tests looked for. groupby("zip") failed because the column was called anchor_zip. reason.np.isin(...) should have been reason.isin(...).
+- Functions that returned None: an empty make_violin body (and a possible missing return fig) caused Streamlit's "The fig parameter is required" error.
+- Choosing the right library: I thought the violin plot needed folium, but folium only draws maps. I also didn't realize make_choropleth returned a Plotly figure, not a folium map.
+- External services: the map tiles came back as "Access blocked" because OpenStreetMap (and lately CARTO) block apps that don't meet their tile usage policy. That was not a bug in my code. A basemap-free style ("white-bg") or an OpenFreeMap style URL avoids it.
+
+If I were to practice further, I'd find it important to have more of a visual of the work I am doing
+at each level, so that I am not blindly guessing at each stage. Some steps I'd take:
+1. Read the full traceback before changing code. Several times I knew something "was failing" but not which line or error. The error type and line number (KeyError, TypeError, AttributeError) would have pointed straight at the bug.
+2. Before writing a function, print the inputs' .columns, .dtypes and .crs, and check every column name I use against them. This would have caught anchor_zip, order_id, the ZIP dtype, and naive geometries.
+3. Practice the groupby → aggregate → reset_index pattern on a small DataFrame until I can write named aggregation and value_counts().rename_axis().reset_index(name=...) from memory.
+4. Default to .assign() inside functions that take a DataFrame, and write a quick check (like the provided assert_unmodified) when I'm unsure whether I changed the input.
+5. Review the pandas docs on .loc vs .iloc and on Copy-on-Write, so label vs positional indexing and the view/copy question stop catching me.
+6. For any function that builds a chart, finish the skeleton first (create the figure, return it), then fill in the drawing, so it can never return None.

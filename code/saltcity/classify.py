@@ -38,7 +38,8 @@ from .settings import (  # noqa: F401  (OTHER: the baseline never uses it — ye
 
 WORK_STARTS_BY = 10.0     # hour: weekday visits before this are the commute in
 WORK_ENDS_BY = 15.5       # hour: weekday visits before this are during work
-EVENING_ENDS_BY = 19.5    # hour: weekday visits before this are the commute home
+EVENING_ENDS_BY = 20.5    # hour: weekday visits before this are the commute home
+DETOUR_LIMIT = 2.75
 
 
 def classify_visits(visits: pd.DataFrame) -> pd.DataFrame:
@@ -53,13 +54,17 @@ def classify_visits(visits: pd.DataFrame) -> pd.DataFrame:
     result = visits.copy()
     weekday = result["weekday"]
     hour = result["hour"]
+    has_work = result["has_work"]
+    detour = result["detour"]
     result["reason"] = np.select(
         [
+            detour >= DETOUR_LIMIT,
+            ~has_work,
             weekday & (hour < WORK_STARTS_BY),
             weekday & (hour < WORK_ENDS_BY),
             weekday & (hour < EVENING_ENDS_BY),
         ],
-        [ON_THE_WAY_TO_WORK, DURING_WORK, ON_THE_WAY_HOME],
+        [OTHER, NEAR_HOME, ON_THE_WAY_TO_WORK, DURING_WORK, ON_THE_WAY_HOME],
         default=NEAR_HOME,
     )
     return result
