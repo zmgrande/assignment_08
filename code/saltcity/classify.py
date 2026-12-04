@@ -40,6 +40,7 @@ WORK_STARTS_BY = 10.0     # hour: weekday visits before this are the commute in
 WORK_ENDS_BY = 15.5       # hour: weekday visits before this are during work
 EVENING_ENDS_BY = 20.5    # hour: weekday visits before this are the commute home
 DETOUR_LIMIT = 2.75
+HOME_DISTANCE_LIMIT = 3.5
 
 
 def classify_visits(visits: pd.DataFrame) -> pd.DataFrame:
@@ -56,9 +57,10 @@ def classify_visits(visits: pd.DataFrame) -> pd.DataFrame:
     hour = result["hour"]
     has_work = result["has_work"]
     detour = result["detour"]
+    dhome = result["d_home"]
     result["reason"] = np.select(
         [
-            detour >= DETOUR_LIMIT,
+            (detour >= DETOUR_LIMIT) | ((~has_work) & (dhome >= HOME_DISTANCE_LIMIT)),
             ~has_work,
             weekday & (hour < WORK_STARTS_BY),
             weekday & (hour < WORK_ENDS_BY),
